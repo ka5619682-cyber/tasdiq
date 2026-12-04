@@ -1,0 +1,19 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tasdiq
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-tasdiq}
+      POSTGRES_DB: tasdiq
+    volumes: [pgdata:/var/lib/postgresql/data]
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on: [db]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://tasdiq:${DB_PASSWORD:-tasdiq}@db:5432/tasdiq
+    ports: ["3000:3000"]
+volumes:
+  pgdata:

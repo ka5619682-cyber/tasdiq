@@ -1,0 +1,196 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Plan {
+  FREE
+  STARTER
+  PRO
+  BUSINESS
+}
+
+enum MemberRole {
+  OWNER
+  CONFIRMER
+}
+
+enum StorePlatform {
+  FORM
+  WOOCOMMERCE
+  SHOPIFY
+}
+
+enum DeliveryType {
+  HOME
+  DESK
+}
+
+enum OrderStatus {
+  NEW
+  NO_ANSWER
+  POSTPONED
+  CONFIRMED
+  CANCELLED
+  SHIPPED
+  DELIVERED
+  RETURNED
+}
+
+enum PaymentMethod {
+  MANUAL
+  CHARGILY
+  STRIPE
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  REJECTED
+}
+
+model User {
+  id              String       @id @default(cuid())
+  email           String       @unique
+  name            String
+  passwordHash    String
+  isPlatformAdmin Boolean      @default(false)
+  createdAt       DateTime     @default(now())
+  memberships     Membership[]
+  events          OrderEvent[]
+  assignedOrders  Order[]      @relation("AssignedOrders")
+}
+
+model Merchant {
+  id            String       @id @default(cuid())
+  name          String
+  slug          String       @unique
+  phone         String?
+  plan          Plan         @default(FREE)
+  planExpiresAt DateTime?
+  createdAt     DateTime     @default(now())
+  memberships   Membership[]
+  stores        Store[]
+  products      Product[]
+  orders        Order[]
+  payments      Payment[]
+  blacklist     BlacklistEntry[]
+}
+
+model Membership {
+  id         String     @id @default(cuid())
+  userId     String
+  merchantId String
+  role       MemberRole
+  createdAt  DateTime   @default(now())
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  merchant   Merchant   @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, merchantId])
+}
+
+model Store {
+  id            String        @id @default(cuid())
+  merchantId    String
+  name          String
+  platform      StorePlatform
+  webhookSecret String
+  createdAt     DateTime      @default(now())
+  merchant      Merchant      @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  orders        Order[]
+
+  @@index([merchantId])
+}
+
+model Product {
+  id         String   @id @default(cuid())
+  merchantId String
+  name       String
+  price      Int // DZD
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  merchant   Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+
+  @@index([merchantId])
+}
+
+model Order {
+  id           String       @id @default(cuid())
+  merchantId   String
+  storeId      String?
+  externalId   String?
+  customerName String
+  phone        String // normalized 0XXXXXXXXX
+  phoneHash    String // for blacklist matching across merchants
+  wilaya       Int // 1..58
+  commune      String
+  address      String       @default("")
+  deliveryType DeliveryType @default(HOME)
+  items        Json // [{ name, qty, price }]
+  total        Int // DZD, products only
+  shippingFee  Int          @default(0)
+  status       OrderStatus  @default(NEW)
+  attempts     Int          @default(0)
+  note         String       @default("")
+  callbackAt   DateTime?
+  assignedToId String?
+  confirmedAt  DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  merchant     Merchant     @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  store        Store?       @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  assignedTo   User?        @relation("AssignedOrders", fields: [assignedToId], references: [id], onDelete: SetNull)
+  events       OrderEvent[]
+
+  @@unique([storeId, externalId])
+  @@index([merchantId, status, createdAt])
+  @@index([phoneHash])
+}
+
+model OrderEvent {
+  id        String       @id @default(cuid())
+  orderId   String
+  userId    String?
+  status    OrderStatus?
+  note      String       @default("")
+  createdAt DateTime     @default(now())
+  order     Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user      User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+}
+
+/// Shared blacklist: only the hash of the phone is stored, so merchants never see each other's customers.
+model BlacklistEntry {
+  id         String   @id @default(cuid())
+  phoneHash  String
+  merchantId String
+  reason     String   @default("")
+  createdAt  DateTime @default(now())
+  merchant   Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+
+  @@unique([phoneHash, merchantId])
+  @@index([phoneHash])
+}
+
+model Payment {
+  id          String        @id @default(cuid())
+  merchantId  String
+  plan        Plan
+  months      Int           @default(1)
+  amount      Int // DZD
+  method      PaymentMethod
+  status      PaymentStatus @default(PENDING)
+  reference   String        @default("") // BaridiMob transaction id, or provider checkout id
+  providerUrl String?
+  createdAt   DateTime      @default(now())
+  paidAt      DateTime?
+  merchant    Merchant      @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@index([reference])
+}
